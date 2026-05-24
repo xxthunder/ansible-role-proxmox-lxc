@@ -1,0 +1,19 @@
+---
+# yamllint config for the standalone proxmox_lxc role.
+# Mirrors the author's other roles' relaxed style; line-length is disabled
+# because some pct command strings are unavoidably long and don't benefit from
+# wrapping.
+extends: default
+
+rules:
+  braces:
+    max-spaces-inside: 1
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  document-start: disable
+  line-length: disable
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true
+  truthy: disable

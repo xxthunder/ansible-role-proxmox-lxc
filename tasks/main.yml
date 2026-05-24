@@ -1,0 +1,195 @@
+---
+# proxmox_lxc — create and configure a Proxmox VE LXC via `pct`, idempotently.
+#
+# Runs ON the PVE node as root (target the node in the consuming play). `pct` is
+# used rather than the Proxmox API because a non-root API token hits the
+# `Storage.pm` "Only root can pass arbitrary filesystem paths" check on
+# bind-mounts and device passthrough; running `pct` as real root sidesteps it.
+#
+# Every `pct` task is gated on `not ansible_check_mode` — they read and write
+# live container state and have no meaningful --check preview. The argument-spec
+# validation and the assert below still run under --check.
+
+- name: Assert required identity variables are set
+  ansible.builtin.assert:
+    that:
+      - proxmox_lxc_vmid | string | length > 0
+      - proxmox_lxc_hostname | length > 0
+      - proxmox_lxc_ostemplate | length > 0
+    fail_msg: >-
+      proxmox_lxc_vmid, proxmox_lxc_hostname and proxmox_lxc_ostemplate are
+      required. The OS template must already exist on the node (download once
+      with `pveam update && pveam download <storage> <template>`).
+
+- name: Provision the LXC
+  when: not ansible_check_mode
+  block:
+
+    - name: Detect whether the LXC already exists
+      ansible.builtin.command:
+        cmd: "pct status {{ proxmox_lxc_vmid }}"
+      register: proxmox_lxc_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create the LXC via pct
+      ansible.builtin.command:
+        argv:
+          - pct
+          - create
+          - "{{ proxmox_lxc_vmid | string }}"
+          - "{{ proxmox_lxc_ostemplate }}"
+          - --hostname
+          - "{{ proxmox_lxc_hostname }}"
+          - --cores
+          - "{{ proxmox_lxc_cores | string }}"
+          - --memory
+          - "{{ proxmox_lxc_memory_mb | string }}"
+          - --swap
+          - "{{ proxmox_lxc_swap_mb | string }}"
+          - --rootfs
+          - "{{ proxmox_lxc_storage }}:{{ proxmox_lxc_disk_gb }}"
+          - --net0
+          - "{{ proxmox_lxc_net0 }}"
+          - --unprivileged
+          - "{{ '1' if proxmox_lxc_unprivileged else '0' }}"
+          - --onboot
+          - "{{ '1' if proxmox_lxc_onboot else '0' }}"
+      register: proxmox_lxc_created
+      changed_when: true
+      when: proxmox_lxc_status.rc | default(0) != 0
+
+    - name: Read current pct config
+      ansible.builtin.command:
+        cmd: "pct config {{ proxmox_lxc_vmid }}"
+      register: proxmox_lxc_config
+      changed_when: false
+      check_mode: false
+
+    - name: Extract existing bind-mount host->container pairs
+      # Tolerant of attribute reordering — captures only the leading
+      # `<host>,mp=<container>` portion, which PVE always emits first regardless
+      # of any later ro/backup/etc. attribute order. [0-9]/[ \t] instead of
+      # \d/\s because the folded scalar (>-) eats one backslash level.
+      ansible.builtin.set_fact:
+        proxmox_lxc_existing_mp_pairs: >-
+          {{ proxmox_lxc_config.stdout_lines
+             | select('match', '^mp[0-9]+:[ \t]*([^,]+),mp=([^,]+)')
+             | map('regex_replace', '^mp[0-9]+:[ \t]*([^,]+),mp=([^,]+).*', '\1->\2')
+             | list }}
+
+    - name: Apply bind mounts
+      ansible.builtin.command:
+        cmd: >-
+          pct set {{ proxmox_lxc_vmid }}
+          -mp{{ item.id }} {{ item.host }},mp={{ item.mount }}{{ (',' ~ item.options) if item.options | default('') else '' }}
+      loop: "{{ proxmox_lxc_bind_mounts }}"
+      loop_control:
+        label: "mp{{ item.id }} {{ item.host }} -> {{ item.mount }}"
+      changed_when: true
+      when: (item.host ~ '->' ~ item.mount) not in proxmox_lxc_existing_mp_pairs
+      notify: Restart LXC
+
+    - name: Extract existing device paths
+      ansible.builtin.set_fact:
+        proxmox_lxc_existing_dev_paths: >-
+          {{ proxmox_lxc_config.stdout_lines
+             | select('match', '^dev[0-9]+:[ \t]*([^,]+)')
+             | map('regex_replace', '^dev[0-9]+:[ \t]*([^,]+).*', '\1')
+             | list }}
+
+    - name: Apply device passthrough
+      ansible.builtin.command:
+        cmd: >-
+          pct set {{ proxmox_lxc_vmid }}
+          -dev{{ item.id }} {{ item.path }}{{ (',gid=' ~ item.gid) if item.gid | default('') | string | length else '' }}
+      loop: "{{ proxmox_lxc_devices }}"
+      loop_control:
+        label: "dev{{ item.id }} {{ item.path }}"
+      changed_when: true
+      when: item.path not in proxmox_lxc_existing_dev_paths
+      notify: Restart LXC
+
+    - name: Get current LXC running state
+      ansible.builtin.command:
+        cmd: "pct status {{ proxmox_lxc_vmid }}"
+      register: proxmox_lxc_state
+      changed_when: false
+      check_mode: false
+
+    - name: Start the LXC if stopped
+      ansible.builtin.command:
+        cmd: "pct start {{ proxmox_lxc_vmid }}"
+      changed_when: true
+      when:
+        - proxmox_lxc_start | bool
+        - "'status: running' not in proxmox_lxc_state.stdout"
+
+    - name: Apply any pending mount/device restart before seeding keys
+      ansible.builtin.meta: flush_handlers
+
+    - name: Seed SSH access into the container
+      when: proxmox_lxc_authorized_keys | length > 0
+      block:
+
+        - name: Wait until the LXC accepts pct exec
+          ansible.builtin.command:
+            cmd: "pct exec {{ proxmox_lxc_vmid }} -- true"
+          register: proxmox_lxc_exec_check
+          retries: 15
+          delay: 2
+          until: proxmox_lxc_exec_check.rc == 0
+          changed_when: false
+          check_mode: false
+
+        - name: Read current authorized_keys in the container
+          ansible.builtin.command:
+            argv:
+              - pct
+              - exec
+              - "{{ proxmox_lxc_vmid | string }}"
+              - "--"
+              - cat
+              - "{{ proxmox_lxc_authorized_keys_path }}"
+          register: proxmox_lxc_current_keys
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Determine whether authorized_keys need updating
+          ansible.builtin.set_fact:
+            proxmox_lxc_keys_need_update: >-
+              {{ proxmox_lxc_authorized_keys
+                 | reject('in', proxmox_lxc_current_keys.stdout | default(''))
+                 | list | length > 0 }}
+
+        - name: Stage desired authorized_keys on the node
+          ansible.builtin.copy:
+            content: "{{ proxmox_lxc_authorized_keys | join('\n') + '\n' }}"
+            dest: "/tmp/.proxmox_lxc_{{ proxmox_lxc_vmid }}_authorized_keys"
+            mode: "0600"
+          when: proxmox_lxc_keys_need_update | bool
+
+        - name: Install authorized_keys into the container
+          ansible.builtin.shell: |
+            set -euo pipefail
+            pct exec {{ proxmox_lxc_vmid }} -- install -d -m 700 \
+              -o {{ proxmox_lxc_user }} -g {{ proxmox_lxc_user }} \
+              {{ proxmox_lxc_authorized_keys_path | dirname }}
+            pct push {{ proxmox_lxc_vmid }} \
+              /tmp/.proxmox_lxc_{{ proxmox_lxc_vmid }}_authorized_keys \
+              {{ proxmox_lxc_authorized_keys_path }} --perms 600
+            pct exec {{ proxmox_lxc_vmid }} -- \
+              chown {{ proxmox_lxc_user }}:{{ proxmox_lxc_user }} \
+              {{ proxmox_lxc_authorized_keys_path }}
+          args:
+            executable: /bin/bash
+          changed_when: true
+          when: proxmox_lxc_keys_need_update | bool
+
+        - name: Remove the staging file
+          ansible.builtin.file:
+            path: "/tmp/.proxmox_lxc_{{ proxmox_lxc_vmid }}_authorized_keys"
+            state: absent
+          when: proxmox_lxc_keys_need_update | bool

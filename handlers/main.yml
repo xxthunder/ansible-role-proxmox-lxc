@@ -1,0 +1,5 @@
+---
+- name: Restart LXC
+  ansible.builtin.command:
+    cmd: "pct reboot {{ proxmox_lxc_vmid }}"
+  changed_when: true

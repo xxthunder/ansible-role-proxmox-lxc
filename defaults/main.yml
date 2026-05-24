@@ -1,0 +1,46 @@
+---
+# Defaults for proxmox_lxc. The identity vars (vmid, hostname, ostemplate) have
+# no default — they are deployment-specific and required (see
+# meta/argument_specs.yml). The structural defaults below are sized for a small
+# service container; override from the consumer's group_vars/playbook as needed.
+
+# Resources.
+proxmox_lxc_cores: 1
+proxmox_lxc_memory_mb: 512
+proxmox_lxc_swap_mb: 512
+proxmox_lxc_disk_gb: 8
+
+# Storage for the rootfs. Defaults to PVE's stock `local-lvm`; override to a
+# dedicated guest pool if you keep one.
+proxmox_lxc_storage: "local-lvm"
+
+# Networking. By default eth0 is bridged to vmbr0 on DHCP. Pin a MAC for a
+# stable DHCP lease, or override proxmox_lxc_net0 wholesale for static/VLAN setups.
+proxmox_lxc_bridge: "vmbr0"
+proxmox_lxc_net_ip: "dhcp"
+proxmox_lxc_mac: ""
+proxmox_lxc_net0: "name=eth0,bridge={{ proxmox_lxc_bridge }},ip={{ proxmox_lxc_net_ip }}{{ ',hwaddr=' ~ proxmox_lxc_mac if proxmox_lxc_mac else '' }}"
+
+# Container type and boot behaviour.
+proxmox_lxc_unprivileged: true
+proxmox_lxc_onboot: true
+proxmox_lxc_start: true
+
+# Optional bind mounts. Each item: { id, host, mount, options }.
+#   id      - mp index (mp0, mp1, ...)
+#   host    - path on the PVE node
+#   mount   - path inside the container
+#   options - extra pct mp attributes, e.g. "ro=1,backup=0" (optional)
+proxmox_lxc_bind_mounts: []
+
+# Optional device passthrough (PVE 8.2+). Each item: { id, path, gid }.
+#   id   - dev index (dev0, dev1, ...)
+#   path - host device path (use a stable /dev/serial/by-id/... for serial)
+#   gid  - group id to expose the device under in the container (optional)
+proxmox_lxc_devices: []
+
+# Optional SSH access seeding. Public-key strings installed into the container
+# user's authorized_keys so a follow-up play can reach the container. Empty = skip.
+proxmox_lxc_authorized_keys: []
+proxmox_lxc_user: "root"
+proxmox_lxc_authorized_keys_path: "/root/.ssh/authorized_keys"

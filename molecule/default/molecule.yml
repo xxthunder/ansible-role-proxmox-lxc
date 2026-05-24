@@ -1,0 +1,17 @@
+---
+# proxmox_lxc cannot be converged in CI: it provisions a real LXC via `pct` on a
+# Proxmox VE host, which a containerised CI runner cannot supply. Per the
+# project's publishing bar this ships a syntax-only scenario — `molecule syntax`
+# runs ansible-playbook --syntax-check against converge.yml and creates nothing.
+# End-to-end provisioning is verified manually against a live PVE node
+# (--check, then apply, then an idempotent re-run).
+dependency:
+  name: galaxy
+driver:
+  name: default
+platforms:
+  - name: proxmox-lxc-noop
+provisioner:
+  name: ansible
+verifier:
+  name: ansible

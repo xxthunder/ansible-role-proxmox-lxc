@@ -1,0 +1,30 @@
+---
+galaxy_info:
+  role_name: proxmox_lxc
+  namespace: xxthunder
+  author: xxthunder
+  description: >-
+    Idempotent Proxmox VE LXC provisioning via pct over SSH — create, bind-mount,
+    device passthrough, and SSH-key seeding, with no API token required.
+  company: xxthunder
+  license: MIT
+  # argument_specs.yml requires the role-arg validation introduced in 2.11.
+  min_ansible_version: "2.11"
+
+  platforms:
+    # Runs on the Proxmox VE node, which is Debian-based (PVE 8 = bookworm,
+    # PVE 9 = trixie).
+    - name: Debian
+      versions:
+        - bookworm
+        - trixie
+
+  galaxy_tags:
+    - proxmox
+    - pve
+    - lxc
+    - container
+    - pct
+    - virtualization
+
+dependencies: []

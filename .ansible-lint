@@ -1,0 +1,9 @@
+---
+# ansible-lint config for the standalone proxmox_lxc role.
+# The role's directory uses a hyphen (proxmox-lxc), which the Galaxy convention
+# allows but role-name flags; schema warnings on older-style task definitions
+# are deferred (same policy as the author's other roles).
+
+skip_list:
+  - role-name
+  - schema

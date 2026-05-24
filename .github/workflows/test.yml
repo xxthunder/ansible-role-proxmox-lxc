@@ -1,0 +1,66 @@
+---
+name: CI
+"on":
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: "proxmox-lxc"
+
+jobs:
+  lint:
+    name: ansible-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase
+        uses: actions/checkout@v4
+        with:
+          path: "proxmox-lxc"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install test dependencies
+        run: pip3 install ansible-core ansible-lint
+
+      - name: Run ansible-lint
+        run: ansible-lint
+        env:
+          # converge.yml references the role by name; the role itself is the
+          # checkout root, so its parent must be on the roles path to resolve it.
+          ANSIBLE_ROLES_PATH: ".."
+
+  syntax:
+    name: molecule syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase
+        uses: actions/checkout@v4
+        with:
+          path: "proxmox-lxc"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install test dependencies
+        # No driver plugin needed: `molecule syntax` runs ansible-playbook
+        # --syntax-check on converge.yml and never creates an instance. A full
+        # converge is not possible without a Proxmox VE host (see README).
+        run: pip3 install ansible-core molecule
+
+      - name: Run molecule syntax-check
+        run: molecule syntax
+        env:
+          ANSIBLE_ROLES_PATH: ".."
+          ANSIBLE_FORCE_COLOR: "1"
+          PY_COLORS: "1"

@@ -1,0 +1,26 @@
+---
+# Exercised by `molecule syntax` (syntax-check only — see molecule.yml). Doubles
+# as a worked example of the role's full interface: bind mounts + device
+# passthrough + SSH-key seeding.
+- name: Converge
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Provision an example LXC
+      ansible.builtin.include_role:
+        name: proxmox-lxc
+      vars:
+        proxmox_lxc_vmid: 999
+        proxmox_lxc_hostname: example
+        proxmox_lxc_ostemplate: "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"
+        proxmox_lxc_devices:
+          - id: 0
+            path: "/dev/serial/by-id/usb-Example_Zigbee_Dongle-if00-port0"
+            gid: 20
+        proxmox_lxc_bind_mounts:
+          - id: 0
+            host: "/srv/data"
+            mount: "/data"
+            options: "ro=1,backup=0"
+        proxmox_lxc_authorized_keys:
+          - "ssh-ed25519 AAAAEXAMPLE ansible@controller"
