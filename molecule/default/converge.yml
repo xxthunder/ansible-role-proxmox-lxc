@@ -1,7 +1,7 @@
 ---
 # Exercised by `molecule syntax` (syntax-check only — see molecule.yml). Doubles
-# as a worked example of the role's full interface: bind mounts + device
-# passthrough + SSH-key seeding.
+# as a worked example of the role's full interface: static networking + pinned
+# resolver + bind mounts + device passthrough + SSH-key seeding.
 - name: Converge
   hosts: all
   gather_facts: false
@@ -13,6 +13,9 @@
         proxmox_lxc_vmid: 999
         proxmox_lxc_hostname: example
         proxmox_lxc_ostemplate: "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"
+        proxmox_lxc_net0: "name=eth0,bridge=vmbr0,ip=10.0.0.9/24,gw=10.0.0.1,hwaddr=02:00:00:00:00:09"
+        proxmox_lxc_nameserver: "127.0.0.1"
+        proxmox_lxc_searchdomain: "example.lan"
         proxmox_lxc_devices:
           - id: 0
             path: "/dev/serial/by-id/usb-Example_Zigbee_Dongle-if00-port0"

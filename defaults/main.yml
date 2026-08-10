@@ -21,6 +21,14 @@ proxmox_lxc_net_ip: "dhcp"
 proxmox_lxc_mac: ""
 proxmox_lxc_net0: "name=eth0,bridge={{ proxmox_lxc_bridge }},ip={{ proxmox_lxc_net_ip }}{{ ',hwaddr=' ~ proxmox_lxc_mac if proxmox_lxc_mac else '' }}"
 
+# Container DNS. Both empty by default, which leaves PVE's behaviour untouched:
+# it backfills the container's resolv.conf from the host's. Set them to pin the
+# resolver in git instead — e.g. nameserver "127.0.0.1" for a container that runs
+# its own resolver. A change here restarts the container, since PVE only writes
+# resolv.conf at start.
+proxmox_lxc_nameserver: ""
+proxmox_lxc_searchdomain: ""
+
 # Container type and boot behaviour.
 proxmox_lxc_unprivileged: true
 proxmox_lxc_onboot: true

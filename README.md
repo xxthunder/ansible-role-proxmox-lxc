@@ -68,6 +68,8 @@ Defined in `defaults/main.yml`; the values below are the defaults.
 | `proxmox_lxc_net_ip` | `dhcp` | IP config for eth0 (e.g. `dhcp` or `10.0.0.5/24`). |
 | `proxmox_lxc_mac` | `""` | Optional MAC for a stable DHCP lease. |
 | `proxmox_lxc_net0` | _(computed)_ | Full pct `net0` string; override wholesale for static/VLAN setups. |
+| `proxmox_lxc_nameserver` | `""` | Container resolver (pct `--nameserver`); empty = leave PVE's default. |
+| `proxmox_lxc_searchdomain` | `""` | DNS search domain (pct `--searchdomain`); empty = leave PVE's default. |
 | `proxmox_lxc_unprivileged` | `true` | Create the container unprivileged. |
 | `proxmox_lxc_onboot` | `true` | Start automatically on node boot. |
 | `proxmox_lxc_start` | `true` | Start after creating/configuring. |
@@ -95,6 +97,22 @@ proxmox_lxc_devices:
     path: "/dev/serial/by-id/usb-Acme_Zigbee_Dongle-if00-port0"
     gid: 20                     # optional; expose under this group in the container
 ```
+
+**Network reconciliation.** `net0`, `nameserver` and `searchdomain` are applied to
+containers that *already exist*, not only at `pct create`, so changing them in
+your vars and re-running is enough — no hand-run `pct set`. Three things to know:
+
+- **A change restarts the container** (`pct reboot`, via the `Restart LXC`
+  handler). PVE only rewrites the container's `/etc/hosts` and `resolv.conf` at
+  start, so nothing else would make the new values take effect. Plan for the
+  downtime on a container that serves something.
+- **`net0` matching is additive.** Every attribute you set must be present on the
+  container; attributes PVE adds on its own (`type=veth`) are ignored, as are
+  ordering and MAC letter-case. Consequence: *removing* an attribute from
+  `proxmox_lxc_net0` is not reconciled — set it to the value you want instead.
+- **Empty `nameserver`/`searchdomain` mean "don't touch"**, which is the default
+  and preserves PVE's own behaviour of copying the host's resolver into the
+  container.
 
 `meta/argument_specs.yml` is the authoritative, complete variable surface and is
 validated at role start, so a missing or mistyped variable fails fast.

@@ -67,6 +67,52 @@
       changed_when: false
       check_mode: false
 
+    - name: Extract the container's current net0 attributes
+      # Compared as a lowercased, sorted token set rather than as a string: PVE
+      # re-emits net0 with the attributes sorted alphabetically, appends its own
+      # `type=veth`, and uppercases the MAC — so a literal string compare would
+      # report changed on every run. Lowercasing also makes the hwaddr compare
+      # case-insensitive.
+      ansible.builtin.set_fact:
+        proxmox_lxc_net0_current: >-
+          {{ proxmox_lxc_config.stdout_lines
+             | select('match', '^net0:')
+             | map('regex_replace', '^net0:[ \t]*', '')
+             | list | first | default('') | lower | split(',') | sort }}
+        proxmox_lxc_net0_desired: "{{ proxmox_lxc_net0 | lower | split(',') | sort }}"
+
+    - name: Reconcile net0 on an existing container
+      # Create passes --net0 in the pct create argv, so this only ever fires for
+      # a container that already exists and has drifted from the desired net0.
+      # Semantics are additive, matching the bind-mount/device tasks: every
+      # desired attribute must be present, extra attributes PVE adds are ignored.
+      # Dropping an attribute from proxmox_lxc_net0 is therefore NOT reconciled —
+      # set it to the value you want instead of removing it.
+      ansible.builtin.command:
+        cmd: "pct set {{ proxmox_lxc_vmid }} -net0 {{ proxmox_lxc_net0 }}"
+      changed_when: true
+      when: proxmox_lxc_net0_desired | difference(proxmox_lxc_net0_current) | length > 0
+      notify: Restart LXC
+
+    - name: Reconcile the container's DNS resolver
+      # PVE only writes the container's resolv.conf at start, so both of these
+      # need the restart handler to take effect. Empty (the default) means "leave
+      # PVE's behaviour alone" — it backfills resolv.conf from the host.
+      ansible.builtin.command:
+        cmd: "pct set {{ proxmox_lxc_vmid }} --{{ item.key }} {{ item.value }}"
+      loop:
+        - key: nameserver
+          value: "{{ proxmox_lxc_nameserver }}"
+        - key: searchdomain
+          value: "{{ proxmox_lxc_searchdomain }}"
+      loop_control:
+        label: "{{ item.key }}={{ item.value }}"
+      changed_when: true
+      when:
+        - item.value | length > 0
+        - "(item.key ~ ': ' ~ item.value) not in proxmox_lxc_config.stdout_lines"
+      notify: Restart LXC
+
     - name: Extract existing bind-mount host->container pairs
       # Tolerant of attribute reordering — captures only the leading
       # `<host>,mp=<container>` portion, which PVE always emits first regardless

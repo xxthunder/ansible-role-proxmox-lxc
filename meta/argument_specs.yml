@@ -87,6 +87,24 @@ argument_specs:
         description:
           - Full pct net0 string. Defaults to a bridged DHCP eth0 built from the
             bridge/ip/mac vars; override wholesale for static or VLAN setups.
+          - Reconciled on an existing container, additively — every attribute set
+            here is applied, attributes PVE adds on its own are left alone, and
+            removing an attribute is not reconciled. A change restarts the
+            container.
+
+      proxmox_lxc_nameserver:
+        type: str
+        description:
+          - Container resolver, written to its resolv.conf by PVE (pct
+            --nameserver). Space-separate several. Empty leaves PVE's default
+            behaviour, which copies the host's resolver. A change restarts the
+            container.
+
+      proxmox_lxc_searchdomain:
+        type: str
+        description:
+          - DNS search domain for the container (pct --searchdomain). Empty
+            leaves PVE's default behaviour. A change restarts the container.
 
       proxmox_lxc_unprivileged:
         type: bool
